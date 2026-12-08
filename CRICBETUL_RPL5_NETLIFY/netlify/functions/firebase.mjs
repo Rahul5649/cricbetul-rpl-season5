@@ -182,32 +182,6 @@ export default async (event) => {
 
     if (action === "nominate") {
       const user = await identity(event, ["superAdmin", "tournamentAdmin", "auctionOperator"]);
-      const lotId = clean(body.lotId, 100);
-      const playerId = clean(body.playerId, 100);
-      const basePrice = int(body.basePrice, 1, 10000000, "Player base price");
-      if (!lotId || !playerId) throw fail("Auction lot and player are required.");
-      const tournamentRef = store.collection("tournaments").doc(tournamentId);
-      const lotRef = store.collection("auctionLots").doc(lotId);
-      const playerRef = store.collection("players").doc(playerId);
-      await store.runTransaction(async tx => {
-        const [tSnap, pSnap] = await Promise.all([tx.get(tournamentRef), tx.get(playerRef)]);
-        if (!tSnap.exists || !pSnap.exists) throw fail("Tournament or player was not found.", 404);
-        const t = tSnap.data(), p = pSnap.data();
-        if (!canOperateTournament(user, tournamentId)) throw fail("Not authorized for this tournament.", 403);
-        if (p.tournamentId !== tournamentId || p.status !== "approved" || p.auctionStatus === "sold") throw fail("Player is not eligible for auction.", 409);
-        tx.set(lotRef, {
-          tournamentId, playerId, basePrice, currentBid: 0,
-          leadingFranchiseId: null, bidCount: 0, status: "live",
-          nominatedBy: user.uid, createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp()
-        });
-        tx.update(playerRef, { auctionStatus: "live" });
-      });
-      return json(200, { ok: true, lotId, playerId, status: "live" });
-    }
-
-    if (action === "nominate") {
-      const user = await identity(event, ["superAdmin", "tournamentAdmin", "auctionOperator"]);
       if (!canOperateTournament(user, tournamentId)) throw fail("Not authorized for this tournament.", 403);
       const playerId = clean(body.playerId, 100);
       const lotId = clean(body.lotId || ("lot-" + playerId), 120);
