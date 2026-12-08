@@ -1,102 +1,23 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() {
-      return request.auth != null;
-    }
-
-    function hasRole(role) {
-      return signedIn() && request.auth.token[role] == true;
-    }
-
+    function signedIn() { return request.auth != null; }
     function isTournamentAdmin() {
-      return hasRole('superAdmin') || hasRole('tournamentAdmin');
+      return signedIn() && (request.auth.token.superAdmin == true || request.auth.token.tournamentAdmin == true);
     }
 
-    // Client-side writes are intentionally disabled. All writes must pass
-    // through trusted server endpoints using the Firebase Admin SDK.
-    match /tournaments/{tournamentId} {
+    // Only intentionally sanitized projections are public.
+    match /publicDisplay/{tournamentId} {
       allow read: if true;
       allow write: if false;
     }
-
     match /publicPlayers/{playerId} {
       allow read: if true;
       allow write: if false;
     }
 
-    match /publicDisplay/{tournamentId} {
-      allow read: if true;
-      allow write: if false;
-    }
-
-    match /players/{playerId} {
-      allow read: if isTournamentAdmin()
-        || (signedIn() && request.auth.uid == resource.data.ownerUid);
-      allow write: if false;
-    }
-
-    match /teams/{teamId} {
-      allow read: if isTournamentAdmin();
-      allow write: if false;
-    }
-
-    match /franchises/{franchiseId} {
-      allow read: if isTournamentAdmin()
-        || (signedIn() && request.auth.token.franchiseId == franchiseId);
-      allow write: if false;
-    }
-
-    match /auctionLots/{lotId} {
-      allow read: if signedIn() || true;
-      allow write: if false;
-
-      match /bids/{bidId} {
-        allow read: if true;
-        allow write: if false;
-      }
-    }
-
-    match /matches/{matchId} {
-      allow read: if true;
-      allow write: if false;
-
-      match /innings/{inningsId} {
-        allow read: if true;
-        allow write: if false;
-
-        match /balls/{ballId} {
-          allow read: if true;
-          allow write: if false;
-        }
-      }
-    }
-
-    match /payments/{paymentId} {
-      allow read: if isTournamentAdmin();
-      allow write: if false;
-    }
-
-    match /users/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid || isTournamentAdmin();
-      allow write: if false;
-    }
-
-    match /sponsors/{sponsorId} {
-      allow read: if isTournamentAdmin();
-      allow write: if false;
-    }
-
-    match /advertisements/{adId} {
-      allow read: if isTournamentAdmin();
-      allow write: if false;
-    }
-
-    match /auditLogs/{eventId} {
-      allow read: if isTournamentAdmin();
-      allow write: if false;
-    }
-
+    // All private data is server-only. Firebase Admin SDK endpoints validate
+    // identity, role, tournament scope, field values and business invariants.
     match /{document=**} {
       allow read, write: if false;
     }
