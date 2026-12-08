@@ -50,6 +50,22 @@ if (!firebase.includes('verifyIdToken') || !firebase.includes('runTransaction') 
   console.error('Firebase API authentication / transaction / display checks failed.');
   process.exit(1);
 }
+const nominationHandlers = (firebase.match(/action === "nominate"/g) || []).length;
+if (nominationHandlers !== 1) {
+  console.error(`Expected exactly one Firebase nomination handler; found ${nominationHandlers}.`);
+  process.exit(1);
+}
+const mainUi = readFileSync(resolve(root, 'public/index.html'), 'utf8');
+for (const action of ["?action=nominate", "?action=bid", "?action=close-lot"]) {
+  if (!mainUi.includes(action)) {
+    console.error(`Auction UI is not wired to Firebase action: ${action}`);
+    process.exit(1);
+  }
+}
+if (!mainUi.includes("window.__rplFirebaseAuth.signInWithCustomToken")) {
+  console.error('Firebase custom-token organizer login wiring is missing.');
+  process.exit(1);
+}
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'));
 if (!pkg.dependencies?.['firebase-admin']) {
   console.error('Firebase Admin SDK dependency is missing.');
