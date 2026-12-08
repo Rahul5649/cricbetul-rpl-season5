@@ -164,7 +164,7 @@ export default async (event) => {
         if (spent + amount > purse) throw fail("Insufficient remaining purse for this bid.", 409);
         const playerRef = store.collection("players").doc(clean(lot.playerId, 100));
         const playerSnap = await tx.get(playerRef);
-        if (!playerSnap.exists || playerSnap.data().auctionStatus === "sold") throw fail("This player is already sold or unavailable.", 409);
+        if (!playerSnap.exists || playerSnap.data().status !== "approved" || playerSnap.data().auctionStatus !== "live") throw fail("This player is not approved or is no longer live for bidding.", 409);
         const bidRef = lotRef.collection("bids").doc(randomUUID());
         tx.create(bidRef, {
           tournamentId, lotId, playerId: lot.playerId, franchiseId,
@@ -214,6 +214,7 @@ export default async (event) => {
         const playerRef = store.collection("players").doc(lot.playerId);
         const playerSnap = await tx.get(playerRef);
         if (!playerSnap.exists) throw fail("Player record not found.", 404);
+        if (playerSnap.data().status !== "approved" || playerSnap.data().auctionStatus !== "live") throw fail("Player is not eligible to close in this auction lot.", 409);
         const tournamentRef = store.collection("tournaments").doc(tournamentId);
         const tournamentSnap = await tx.get(tournamentRef);
         let teamName = "";
@@ -393,7 +394,7 @@ export default async (event) => {
       if (!canOperateTournament(user, tournamentId)) throw fail("Not authorized for this tournament.", 403);
       const state = body.state || body;
       if (!state || typeof state !== "object" || !Array.isArray(state.players) || !Array.isArray(state.teams) || !Array.isArray(state.payments) || !state.auction || !state.config) throw fail("Invalid tournament state payload.");
-      if (state.players.length > 5000 || state.teams.length > 16 || state.payments.length > 10000) throw fail("Tournament record limit exceeded.", 413);
+      if (state.players.length > 240 || state.teams.length > 16 || state.payments.length > 10000) throw fail("Tournament record limit exceeded (240 players, 16 teams, 10,000 payment records).", 413);
       const stateRef = store.collection("tournamentState").doc(tournamentId);
       const privateState = await store.runTransaction(async tx => {
         const snap = await tx.get(stateRef);
@@ -411,16 +412,19 @@ export default async (event) => {
       });
       const syncBatch = store.batch();
       syncBatch.set(store.collection("tournaments").doc(tournamentId), { tournamentId, teamPurse: Number(privateState.config?.teamPurse ?? 30000), minIncrement: 100, maxSquad: Number(privateState.config?.maxSquad ?? 15), overs: Number.isInteger(privateState.config?.overs) ? privateState.config.overs : null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-      for (const p of privateState.players.filter(p => p.status === "approved")) {
+      for (const p of privateState.players) {
+        if (!p?.id) continue;
         syncBatch.set(store.collection("players").doc(clean(p.id,100)), {
-          tournamentId, status:"approved", name:clean(p.name,80), auctionStatus:clean(p.auctionStatus,20),
-          basePrice:Number(p.basePrice || 0), updatedAt:FieldValue.serverTimestamp()
+          tournamentId, status:clean(p.status,20), name:clean(p.name,80),
+          auctionStatus:clean(p.auctionStatus,20), basePrice:Number(p.basePrice || 0),
+          updatedAt:FieldValue.serverTimestamp()
         }, { merge:true });
       }
-      for (const t of privateState.teams.filter(t => t.status === "approved").slice(0,16)) {
+      for (const t of privateState.teams.slice(0,16)) {
+        if (!t?.id) continue;
         const soldCount = privateState.players.filter(p => p.auctionStatus === "sold" && p.soldTo === t.id).length;
         syncBatch.set(store.collection("franchises").doc(clean(t.id,100)), {
-          tournamentId, status:"approved", name:clean(t.name,80),
+          tournamentId, status:clean(t.status,20), name:clean(t.name,80),
           purse:Number(t.budget ?? 30000), spent:Number(t.spent || 0), squadCount:soldCount,
           updatedAt:FieldValue.serverTimestamp()
         }, { merge:true });
