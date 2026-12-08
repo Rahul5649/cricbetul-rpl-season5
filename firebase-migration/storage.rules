@@ -1,0 +1,13 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Browser clients cannot upload directly. Uploads must be validated by a
+    // trusted server endpoint (MIME sniffing, size limits, ownership, throttling).
+    match /{allPaths=**} {
+      allow read: if resource != null
+        && (allPaths.matches('public/player-photos/.*')
+          || allPaths.matches('public/team-logos/.*'));
+      allow write: if false;
+    }
+  }
+}
