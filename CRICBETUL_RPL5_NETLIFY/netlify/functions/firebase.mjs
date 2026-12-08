@@ -410,6 +410,7 @@ export default async (event) => {
         return next;
       });
       const syncBatch = store.batch();
+      syncBatch.set(store.collection("tournaments").doc(tournamentId), { tournamentId, teamPurse: Number(privateState.config?.teamPurse ?? 30000), minIncrement: 100, maxSquad: Number(privateState.config?.maxSquad ?? 15), overs: Number.isInteger(privateState.config?.overs) ? privateState.config.overs : null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
       for (const p of privateState.players.filter(p => p.status === "approved")) {
         syncBatch.set(store.collection("players").doc(clean(p.id,100)), {
           tournamentId, status:"approved", name:clean(p.name,80), auctionStatus:clean(p.auctionStatus,20),
