@@ -98,6 +98,26 @@ export default async (event) => {
       return json(200, { backend:true, state:snap.data().state });
     }
 
+
+    if (event.httpMethod === "GET" && query.resource === "matches") {
+      const user = await identity(event, ["superAdmin", "tournamentAdmin", "scorer"]);
+      const tid = tournamentIdFrom(event);
+      if (!canOperateTournament(user, tid) && user.claims.scorer !== true) throw fail("Not authorized.", 403);
+      const snap = await db().collection("matches").where("tournamentId", "==", tid).get();
+      return json(200, { matches:snap.docs.map(d => ({id:d.id,...d.data()})) });
+    }
+    if (event.httpMethod === "GET" && query.resource === "match") {
+      const user = await identity(event, ["superAdmin", "tournamentAdmin", "scorer"]);
+      const tid = tournamentIdFrom(event), id = clean(query.matchId,100);
+      const ref = db().collection("matches").doc(id), snap = await ref.get();
+      if (!snap.exists || snap.data().tournamentId !== tid) throw fail("Match not found.",404);
+      const is = await ref.collection("innings").get();
+      const innings = await Promise.all(is.docs.map(async d => {
+        const bs = await d.ref.collection("balls").orderBy("createdAt","asc").get();
+        return {id:d.id,...d.data(),balls:bs.docs.map(b=>({id:b.id,...b.data()}))};
+      }));
+      return json(200,{match:{id:snap.id,...snap.data()},innings});
+    }
     if (event.httpMethod === "GET" && query.resource === "public") {
       const tournamentId = tournamentIdFrom(event);
       return json(200, { backend: true, state: await publicState(tournamentId) });
@@ -240,6 +260,29 @@ export default async (event) => {
       return json(200,result);
     }
 
+
+    if (action === "create-match") {
+      const user = await identity(event, ["superAdmin","tournamentAdmin"]);
+      if (!canOperateTournament(user,tournamentId)) throw fail("Not authorized.",403);
+      const teamA=clean(body.teamA,80), teamB=clean(body.teamB,80);
+      const overs=int(body.overs,1,50,"Overs");
+      if (!teamA || !teamB || teamA.toLowerCase()===teamB.toLowerCase()) throw fail("Select two different teams.");
+      const ref=store.collection("matches").doc();
+      await ref.set({tournamentId,teamA,teamB,teamAId:clean(body.teamAId,100),teamBId:clean(body.teamBId,100),overs,status:"scheduled",createdAt:FieldValue.serverTimestamp(),createdBy:user.uid});
+      return json(201,{ok:true,matchId:ref.id});
+    }
+    if (action === "create-innings") {
+      const user = await identity(event, ["superAdmin","tournamentAdmin","scorer"]);
+      if (!canOperateTournament(user,tournamentId) && user.claims.scorer!==true) throw fail("Not authorized.",403);
+      const matchId=clean(body.matchId,100), battingTeam=clean(body.battingTeam,80), bowlingTeam=clean(body.bowlingTeam,80);
+      const inningsNo=int(body.inningsNo||1,1,2,"Innings");
+      if (!matchId || !battingTeam || !bowlingTeam || battingTeam===bowlingTeam) throw fail("Select match and different batting/bowling teams.");
+      const ref=store.collection("matches").doc(matchId), snap=await ref.get();
+      if(!snap.exists || snap.data().tournamentId!==tournamentId) throw fail("Match not found.",404);
+      await ref.collection("innings").doc(String(inningsNo)).set({tournamentId,matchId,inningsNo,battingTeam,bowlingTeam,runs:0,wickets:0,legalBalls:0,status:"live",createdAt:FieldValue.serverTimestamp(),createdBy:user.uid});
+      await ref.set({status:"live",updatedAt:FieldValue.serverTimestamp()},{merge:true});
+      return json(201,{ok:true,inningsId:String(inningsNo)});
+    }
     if (action === "score-ball") {
       const user = await identity(event, ["superAdmin", "tournamentAdmin", "scorer"]);
       if (!canOperateTournament(user, tournamentId)) throw fail("Not authorized for this tournament.", 403);
@@ -310,6 +353,18 @@ export default async (event) => {
           budget: Number(t.budget || 30000), spent: Number(t.spent || 0)
         })) : [],
         payments: [],
+
+        liveMatch: state.liveMatch && typeof state.liveMatch === "object" ? {
+          matchId:clean(state.liveMatch.matchId,100),status:clean(state.liveMatch.status,20),
+          teamA:clean(state.liveMatch.teamA,80),teamB:clean(state.liveMatch.teamB,80),
+          battingTeam:clean(state.liveMatch.battingTeam,80),bowlingTeam:clean(state.liveMatch.bowlingTeam,80),
+          inningsNo:Number(state.liveMatch.inningsNo||1),runs:Number(state.liveMatch.runs||0),
+          wickets:Number(state.liveMatch.wickets||0),legalBalls:Number(state.liveMatch.legalBalls||0),
+          oversLimit:Number(state.liveMatch.oversLimit||0),target:Number(state.liveMatch.target||0),
+          currentOver:Array.isArray(state.liveMatch.currentOver)?state.liveMatch.currentOver.slice(-6).map(x=>clean(x,8)):[],
+          lastEvent:clean(state.liveMatch.lastEvent,40),venue:clean(state.liveMatch.venue,100),
+          matchLabel:clean(state.liveMatch.matchLabel,100),updatedAt:new Date().toISOString()
+        } : null,
         auction: {
           status: clean(state.auction?.status, 20),
           playerId: clean(state.auction?.playerId, 100),
