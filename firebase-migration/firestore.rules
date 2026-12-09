@@ -1,0 +1,25 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isTournamentAdmin() {
+      return signedIn() && (request.auth.token.superAdmin == true || request.auth.token.tournamentAdmin == true);
+    }
+
+    // Only intentionally sanitized projections are public.
+    match /publicDisplay/{tournamentId} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /publicPlayers/{playerId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // All private data is server-only. Firebase Admin SDK endpoints validate
+    // identity, role, tournament scope, field values and business invariants.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
